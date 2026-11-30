@@ -20,7 +20,8 @@ from traceback import print_exc
 
 
 # this is where your firefox profile will be, generated from    $ firefox --ProfileManager
-PROFILE_DIR = "/home/box/.mozilla/firefox/8wbgzkd7.Blackboard"
+PROFILE_DIR ="/home/cecilia/.cache/mozilla/firefox/e6gy67yk.Blackboard"
+
 
 
 
