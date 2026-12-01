@@ -1,5 +1,25 @@
 # file manager
 
+"""
+I chose to not make the FileManager node based, since it just adds extra
+complexity and unnecessary code, when all we're doing is adding files and
+folders, and moving files between directories.
+
+To use, just create an instance of the FileManager class, passing in
+a path to where you want all files to be stored at.
+
+All paths passed through this class should be relative to root_path.
+
+All folder names and file names should be sanitized / cleaned with
+FileManager.clean_filename(filename), since Blackboard folders and
+files can contain characters that cannot be used within file names.
+
+Use the following path layout:
+<class_name>/<some_file.ext>
+<class_name>/<some_directory>/<some_file.ext>
+<class_name>/<some_directory>/<some_subdirectory>/<some_file.ext>
+"""
+
 from __future__ import annotations
 from pathlib import Path
 import re
@@ -24,7 +44,7 @@ class FileManager:
         Creates the output folder if it doesn't exist.
 
         Args:
-            root_path: Output folder. Relative paths are resolved from this directory.
+            root_path: Output folder / working directory.
         """
         self.root_path = Path(root_path).resolve()
         self.root_path.mkdir(parents=True, exist_ok=True)
@@ -69,7 +89,7 @@ class FileManager:
         Overwrites any existing file with the same name.
 
         Args:
-            src: File to move, example: a finished download in Firefox's download folder.
+            src: Path to a file to add under root
             rel_folder: Destination folder relative to root, example: "class1/week1".
 
         Returns:
@@ -84,9 +104,8 @@ class FileManager:
     @staticmethod
     def clean_filename(name: str) -> str:
         """
-        Makes a Blackboard title safe to use as a file or folder name.
         Replaces invalid characters with underscores and strips trailing spaces and dots.
 
         Example: "Week 1/2: Intro." -> "Week 1_2_ Intro"
         """
-        return re.sub(r'[<>:"/\\|?*]', "_", name).strip().strip(".")
+        return re.sub(r'[<>:"/\\|?*]', "_", name).strip(". ")
