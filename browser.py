@@ -20,8 +20,8 @@ from rich.pretty import pprint
 
 
 # Path to the Firefox profile configured via `firefox --ProfileManager`
-PROFILE_DIR = "/home/box/.config/mozilla/firefox/h7ydrjn2.Blackboard"
-DOWNLOAD_DIR = "/home/box/GeminiProjects/WebScraper/.responses/downloads"
+PROFILE_DIR ="/home/cecilia/.cache/mozilla/firefox/e6gy67yk.Blackboard"
+DOWNLOAD_DIR = "/home/cecilia/COMP390-BlackboardWebscraper/downloads"
 
 class DownloadManager:
     def __init__(self):
@@ -409,9 +409,14 @@ class Browser:
         courses = {}
         for elem in target_course_elements:
             scroll_attempts = 0
-            max_scrolls = 100
+            
+            max_scrolls = 10 # fixed max scrolls not 100 
+            
             while not elem.text.strip() and scroll_attempts < max_scrolls:
                 self.scroll_down_page()
+                
+                time.sleep(0.3) # added some delay to let browser have some cpu
+                
                 scroll_attempts += 1
 
             text = (elem.text or elem.get_attribute("textContent") or "").strip()
@@ -1161,13 +1166,16 @@ class Browser:
             return
 
         courses = self.get_courses()
+        
         print(f"[+] Found {len(courses)} courses:")
         for name, elem in courses.items():
             print(f"  - {name}")
 
 
         finished_courses = []
-        
+        print(f"[+] ----------------------------")
+
+        input()
         while len(finished_courses) < len(courses):
         # while len(finished_courses) < 1:
         
