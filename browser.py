@@ -20,9 +20,16 @@ from rich.pretty import pprint
 
 
 # Path to the Firefox profile configured via `firefox --ProfileManager`
-PROFILE_DIR ="/home/cecilia/.cache/mozilla/firefox/e6gy67yk.Blackboard"
-DOWNLOAD_DIR = "/home/cecilia/COMP390-BlackboardWebscraper/downloads"
 
+# Cecilias:
+# PROFILE_DIR ="/home/cecilia/.cache/mozilla/firefox/e6gy67yk.Blackboard"
+# DOWNLOAD_DIR = "/home/cecilia/COMP390-BlackboardWebscraper/downloads"
+
+# Lukes:  
+# PROFILE_DIR = "/home/box/.config/mozilla/firefox/h7ydrjn2.Blackboard"
+# DOWNLOAD_DIR = "/home/box/Downloads/COMP390/COMP390-BlackboardWebscraper/downloads"
+
+# TODO: Luke will integrate Hunter's code into this program and remove this class. Thank you Hunter!
 class DownloadManager:
     def __init__(self):
         
@@ -31,10 +38,12 @@ class DownloadManager:
         self.files = {}
         self.refresh()
 
-    def refresh(self):
-        """Recursively enumerate files and rebuild the hashtable."""
+    # condition when handeling files for page elements and selenium webdriver downloads
+    def strip_path(self, path):
+        return sub(r"\(\d\)", "", sub(r"\.[\w]{2,4}$", "", str(path)))
 
-        # self.files.clear()
+    # Enumerates files from the download directory and rebuild the hashtable.
+    def refresh(self):
 
         if not self.root_dir.exists():
             os.makedirs(self.root_dir, exist_ok=True)
@@ -43,31 +52,32 @@ class DownloadManager:
         for file in self.root_dir.rglob("*"):
 
             if file.is_file():
-                full_path = str(file.resolve())
-                self.files[sub(r"\(\d\)", "", full_path)] = True
+                self.files[self.strip_path(file.resolve())] = True
 
         return self.files
 
+    # checks whether a file exists in the files hashtable
     def contains(self, filepath):
-        """Check whether a file exists in the index."""
         # print(f"\n\n\nDEBUG: \n{str(Path(self.root_dir / filepath).resolve())} \n IN FILES?\n\n\n")
-        # pprint(str(Path(self.root_dir / filepath).resolve()) in self.files.keys())
-        return str(Path(self.root_dir / filepath).resolve()) in self.files.keys()
+        # pprint(self.strip_path(Path(self.root_dir / filepath).resolve()) in self.files.keys())
+        return self.strip_path(Path(self.root_dir / filepath).resolve()) in self.files.keys()
 
+    # adds a new filepath to the hash table
     def add(self, filepath):
         """Add a file path to the hashtable."""
 
         path = Path(filepath).resolve()
 
         if path.is_file():
-            self.files[str(path)] = True
+            self.files[self.strip_path(path)] = True
 
     def remove(self, filepath):
         """Remove a file path from the hashtable."""
 
-        self.files.pop(str(Path(filepath).resolve()), None)
+        self.files.pop(self.strip_path(Path(filepath).resolve()), None)
 
-    # adds download 
+    # adds download preferences to the firefox driver's Options
+    # this allows it to download files to the root directory
     def append_download_options(self, options):
 
         options.enable_bidi = True
@@ -111,9 +121,6 @@ class DownloadManager:
         self.add(new_path)
         
         print(f"[+] DM - DOWNLOADING: {new_path}")
-
-        
-
         
 
     def wait_for_download(self, directory, timeout=60):
@@ -145,7 +152,9 @@ class DownloadManager:
 
 
 
-
+# assignment is a content item with either a due date or instructions
+# it can write its instructions recorded from browser collection to 
+# a file called "instructions.txt" in its directory
 class Assignment:   
     def __init__(self, directory, due_date, link):
         self.directory = directory
@@ -164,12 +173,18 @@ Instructions:
 {self.instructions}
 """)
 
+
+# Resources is a collection a content links within the same directory
+# it can write its titles and links recorded from browser collection to 
+# a file called "resources.txt" in its directory
 class Resources:
     def __init__(self, path, content):
         self.path = path
         self.content = []
 
     def write_to_file(self):
+        pprint(f"[+] DEBUG R -- Writing {len(self.content)} resources to {self.path}/resources.txt now.")
+
         with open(f"{self.path}/resources.txt", "w") as rfile:
             content_str = "Resources:\n"
         
@@ -177,7 +192,9 @@ class Resources:
                 content_str = f"{content_str}\n{content[0]} => {content[1]}"
             
             rfile.write(content_str)
-        
+
+
+# Browser class handles the ... TODO
 class Browser:
     """
     Headless/GUI Firefox automation browser for Blackboard scraping.
@@ -264,35 +281,30 @@ class Browser:
     # Relative DOM Ordering & Positional Methods
     # ---------------------------------------------------------
 
+    # Determines if elem_a appears BEFORE elem_b in the document (DOM) flow.
+    # Uses Node.compareDocumentPosition:
+    #   Node.DOCUMENT_POSITION_FOLLOWING = 4 (elem_b follows elem_a)    
     def is_before(self, elem_a, elem_b) -> bool:
-        """
-        Determines if elem_a appears BEFORE elem_b in the document (DOM) flow.
-        Uses Node.compareDocumentPosition:
-          Node.DOCUMENT_POSITION_FOLLOWING = 4 (elem_b follows elem_a)
-        """
+        
         script = """
             var position = arguments[0].compareDocumentPosition(arguments[1]);
             return (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
         """
         return bool(self.driver.execute_script(script, elem_a, elem_b))
-
+    # Determines if elem_a appears AFTER elem_b in the document (DOM) flow.
+    #         Uses Node.compareDocumentPosition:
+    #           Node.DOCUMENT_POSITION_PRECEDING = 2 (elem_b precedes elem_a)
     def is_after(self, elem_a, elem_b) -> bool:
-        """
-        Determines if elem_a appears AFTER elem_b in the document (DOM) flow.
-        Uses Node.compareDocumentPosition:
-          Node.DOCUMENT_POSITION_PRECEDING = 2 (elem_b precedes elem_a)
-        """
+        
         script = """
             var position = arguments[0].compareDocumentPosition(arguments[1]);
             return (position & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
         """
         return bool(self.driver.execute_script(script, elem_a, elem_b))
 
+    # Detailed DOM relationship between elem_a and elem_b.
+    # Returns one of: 'before', 'after', 'contains', 'contained_by', 'identical', or 'disconnected'.
     def compare_element_positions(self, elem_a, elem_b) -> str:
-        """
-        Detailed DOM relationship between elem_a and elem_b.
-        Returns one of: 'before', 'after', 'contains', 'contained_by', 'identical', or 'disconnected'.
-        """
         script = """
             if (arguments[0] === arguments[1]) return 'identical';
             var pos = arguments[0].compareDocumentPosition(arguments[1]);
@@ -309,25 +321,29 @@ class Browser:
     # Driver Configuration
     # ---------------------------------------------------------
 
+    # gets firefox options for the headless browser use
     def get_headless_options(self) -> Options:
         options = Options()
         options.add_argument("--headless")
         options.add_argument("--profile")
         options.add_argument(PROFILE_DIR)
         return options
-
+        
+    # gets firefox options for the login or debug browser use
     def get_login_options(self) -> Options:
         options = Options()
         options.add_argument("--profile")
         options.add_argument(PROFILE_DIR)
         return options
 
+    # loads the driver with either login or headless more
     def load_driver(self, mode: str = "login"):
-        """Initializes the Firefox WebDriver in 'headless' or 'login' mode."""
         if mode == "headless":
             self.options = self.get_headless_options()
+
         elif mode == "login":
             self.options = self.get_login_options()
+
         else:
             self.options = Options()
 
@@ -344,7 +360,7 @@ class Browser:
 
         
 
-        
+    # scrolls down the page
     def scroll_down_page(self):
         """Scrolls down by pressing the down arrow key."""
         body = self.driver.find_element(By.TAG_NAME, "body")
@@ -354,6 +370,7 @@ class Browser:
     # Navigation and Authentication
     # ---------------------------------------------------------
 
+    # logs into onedrive and waits for user to complete
     def login(self):
         """Assists user in interactive login when sessions expire."""
         self.load_driver("login")
@@ -369,6 +386,8 @@ class Browser:
         print("[+] Logged in successfully!")
         self.close()
 
+
+    # Gets courses from the courses page and returns the ones for the current semester
     def get_courses(self) -> dict:
         """
         Finds the term element matching self.current_term, identifies the next term 
@@ -382,8 +401,9 @@ class Browser:
         next_term = None
 
         for i, term_elem in enumerate(term_names):
+
             term_text = (term_elem.text or term_elem.get_attribute("textContent") or "").strip()
-            print(term_text)
+            
             if term_text == self.current_term:
                 target_term = term_elem
                 if i + 1 < len(term_names):
@@ -425,6 +445,8 @@ class Browser:
 
         return courses
 
+    # Gets a string representation of the WebElement by selecting specific elements within 
+    # the box and parsing text from the found child elements with the "textContent" attribute
     def _get_box_title(self, box) -> str:
         """Extracts the title/name for a given content or folder box."""
         try:
@@ -451,19 +473,12 @@ class Browser:
                 return line_str
         return "Untitled"
 
-#     def get_wrapped_content(self, box, path):
-#         print(f"[+] Getting wrapped content for {path} now...")
-#         box.click()
-#         self.wait_until_page_loaded()
-#         
-#         self.process_boxes(self.wrapped_content, path)
-#             
-#         
-#         self.driver.back()
-# 
-#         self.wait_until_page_loaded()
 
 
+    # processes all the boxes in a single folder or path
+    # boxes - containers found to sequentially parse through
+    # current_path - used to keep track of a container's assosiated filepath in the download_manager and recursive calls
+    # outer_boundary - used as a boundary for further container collection 
     def process_boxes(self, boxes, current_path, outer_boundary=None):
         resources = []
         time.sleep(2)
@@ -482,7 +497,8 @@ class Browser:
             
             
             try:
-                # Ensure element is visible in view
+                # TODO: this might help with scrolling down for folders
+                # make sure element is visible
                 try:
                     self.driver.execute_script(
                         "arguments[0].scrollIntoView({block: 'center', inline: 'nearest'});", box
@@ -490,40 +506,36 @@ class Browser:
                 except Exception:
                     pass
 
-                    
 
                 # 1. Determine if it is a Content Item
                 # makeStylescontentItem-10-2-918
                 download_buttons = box.find_elements(By.CSS_SELECTOR, "[title*='More options for']")
-                # presentation
-                # if not download_buttons:
-                #     download_buttons = box.find_elements(By.CSS_SELECTOR, "[class*='contentItemContextArea']")
+
+                # 2. Determine if its an assignment
                 duedates = box.find_elements(By.CSS_SELECTOR, "[class*='makeStylesgradeDetail']")
                 
-                # 2. Determine if it is a Folder
-                # PREV: [class*='makeStylesstrokeIcon']
-                # [class='makeStylesparentItem-0-2-980']
+                # 3. Determine if it is a Folder
                 svg_icons = box.find_elements(By.CSS_SELECTOR, "[class*='makeStylesparentItem']")
 
-                # 3. Determine if its a valid container
+                # 4. Determine if its a valid container MAYBE IS EXTRANEOUS?
                 svg_icons1 = box.find_elements(By.CSS_SELECTOR, "[class*='makeStylescontentItemContextArea']")
 
-                # 4. Getermine if there is a link attached 
+                # 5. Getermine if there is a link attached 
                 link_elements = box.find_elements(By.CSS_SELECTOR, "[data-analytics-id='content.item.course.outline.courseContent.link']")
 
-                # 5. determine if its a wrapped piece of content 
+                # 6. determine if its a wrapped piece of content 
                 wrapped = box.find_elements(By.CSS_SELECTOR, "[data-analytics-id*='content.item.coures.outline.document.link']")
 
-                
+                # DEBUG MESSGAGE:
                 # print(self._get_box_title(box), " | (svg, download, duedates): ",  len(svg_icons), len(download_buttons), len(duedates), len(wrapped), " |")
 
                 # checking if there is a due date within the container
                 if len(duedates):
-                    print(f"[+] Found Assignment: {self._get_box_title(box)} ")
+                    
                     assignment_path = f"{self._get_box_title(box)}"
-                    # self.results[assignment_path] = None
-                    # print("ERROR: ", self._get_box_title(box), " | (svg, download, duedates): ",  len(svg_icons), len(download_buttons), len(duedates), len(wrapped), len(svg_icons1), len(link_elements), " |")
-                    # self.assignments[assignment_path] = 
+
+                    # DEBUG MESSGAGE:                    
+                    print(f"[+] Found Assignment: {assignment_path} ")
 
                     # get the link for the wrapped page 
                     links = box.find_elements(By.CSS_SELECTOR, "[href*='https://bridgew.blackboard.com/ultra/courses']")
@@ -531,30 +543,38 @@ class Browser:
                     # store it for wrapped content gathering later
                     if len(links):
 
-                        # make now assignment
+                        # make new assignment
                         self.assignments[f"{current_path}/{assignment_path}"] = Assignment(
                             f"{DOWNLOAD_DIR}/{current_path}/{assignment_path}", 
                             self._get_box_title(duedates[0]),
                             links[0].get_attribute('href')
                         )
-                        
+
+                        # add the link to the assignment page to the list of wrapped elements
                         self.wrapped_elements[f"{current_path}/{assignment_path}"] = links[0].get_attribute('href')
 
                     
                 # checking for downloadable content within the container
                 elif len(download_buttons) == 1:
+                
                     # Log content element
                     content_title = self._get_box_title(box)
                     content_path = f"{content_title}"
-                    self.results[content_path] = download_buttons[0]
+
+                    # DEBUG MESSAGE:
                     print(f"  [+] Found Content: /{content_path}")
 
-                    file_path = sub(r"\(\d\)", "", content_title)
+                    # update the results with the download button
+                    self.results[content_path] = download_buttons[0]                    
                     
-                    if not self.download_manager.contains(file_path) and not self.download_manager.contains(content_path):
+                    # check if the file is already in the download manager's files before downloading it
+                    if not self.download_manager.contains(content_path):
+
+                        # DEBUG MESSAGES:
                         # pprint(content_path_path) 
                         # pprint(current_path)
                         # pprint(self.download_manager.files)
+
                         self.download_new_file(download_buttons[0], content_title)
                         
                     else:
@@ -572,7 +592,7 @@ class Browser:
                     print("[+] Found link element: ", link_elements[0].get_attribute('href'))
                     self.results[f"{current_path}/{self._get_box_title(box)}"] = link_elements[0].get_attribute("href")
                     
-                    resources.append([self._get_box_title(box), link_elements[0].get_attribute("href")])
+                    resources.append([str(self._get_box_title(box)), str(link_elements[0].get_attribute("href"))])
 
                 # Checking for a folder within the container
                 elif len(svg_icons) == 1 or (len(svg_icons1) and f"{self._get_box_title(box)}" not in str(self.download_manager.root_dir).split("/")):
@@ -580,89 +600,100 @@ class Browser:
                     # Folder detected: determine next boundary in DOM
                     folder_name = f"{self._get_box_title(box)}"
                     print(f"[*] Processing folder: {folder_name}")
-                    
-                    self.download_manager.make_new_directory(self.driver, folder_name)
-                    print("\n\n")
+
+                    # get the next boundary to be used in the child content items
                     next_boundary = boxes[i + 1] if (i + 1 < len(boxes)) else outer_boundary
+
+                    # get a snapshot of items prior to clicking the folder
                     before = self.driver.find_elements(By.CLASS_NAME, "click-to-invoke-container")
-                    # before_count = len(self.driver.find_elements(By.CSS_SELECTOR, "[id*='folder-contents']"))
-                    pprint(next_boundary)
+
+                    
                     # Check if already expanded
                     expand_elems = box.find_elements(By.CSS_SELECTOR, "[aria-expanded]")
+
+                    # check if the found folder isnt alreadty expanded, REDUNDANT                    
                     is_expanded = bool(expand_elems and expand_elems[0].get_attribute("aria-expanded") == "true")
 
+                    # check if the folder isnt already expanded
                     if not is_expanded:
+                    
                         # Click folder to toggle expansion
                         try:
-                            print(f"[+] Clicking folder now")
+                            # DEBUG MESSAGE:
+                            print(f"[+] Clicking folder {folder_name} now")
+
                             box.click()
+                            
                         except Exception:
                             print("[-] Couldnt click folder")
                             self.driver.execute_script("arguments[0].click();", box)
 
                         # Wait for children to mount in DOM
                         try:
-                            print("waiting for new content to load")
-                            # WebDriverWait(self.driver, 5).until(
-                            #     lambda d: len(d.find_elements(By.CLASS_NAME, "click-to-invoke-container")) > before_count or
-                            #               (expand_elems and expand_elems[0].get_attribute("aria-expanded") == "true")
-                            # )
-                            # WebDriverWait(self.driver, 5).until(
-                            #     lambda d: len(d.find_elements(By.CSS_SELECTOR, "[id*='folder-contents']")) > before_count or
-                            #         (expand_elems and expand_elems[0].get_attribute("aria-expanded") == "true")
-                            # )
-                       # 
-                       #   except TimeoutException:
-                       #      pass
-                       #  time.sleep(0.5)
-
-                       
+                            # DEBUG MESSAGE:
                             # print("finding remaining content items now")
-                            # Find all newly expanded boxes strictly between `box` and `next_boundary`
-                            all_now = [c for c in self.driver.find_elements(By.CLASS_NAME, "click-to-invoke-container") if c not in before and self._get_box_title(c) != folder_name]
+
+                            # Find all newly expanded boxes that arent found priour to clicking the box
+                            all_now = [c for c in self.driver.find_elements(By.CLASS_NAME, "click-to-invoke-container") if c not in before]
+
                             
-                            
+                            # DEBUG FUNCTION:
                             def print_final(final):
                                 for f in final:
                                     pprint(f"[FINAL]: {self._get_box_title(f)}")
                                 else:
                                     print("--------------------------")
 
-                            # if i < len(boxes):        
-        #                     self.scroll_down_page()
-        #                     self.wait_until_page_loaded()
-        #                     time.sleep(2)
-        #                     
-        # 
-        #                     self.scroll_down_page()
-        #                     self.wait_until_page_loaded()
+
                             time.sleep(2)
+
+                            # scroll down to find the end of the 
+                            # expanded contents of the clicked folder
                             if next_boundary != None:
+                                # DEBUG MESSAGES:
                                 print_final(all_now)
+
                                 print("\n")
+                                
                                 if outer_boundary != None:
                                     pprint(self._get_box_title(outer_boundary))
+                                    
                                 pprint(self._get_box_title(next_boundary))
-                                if len(all_now) > 10:
-                                    for i in range(4):
-                                        time.sleep(0.3)
-                                        self.scroll_down_page()
-                                    
-                                self.wait_until_page_loaded()
-                                next_now = [c for c in self.driver.find_elements(By.CLASS_NAME, "click-to-invoke-container") if c not in all_now and self.is_after(c, box) and self.is_before(c, next_boundary) and self._get_box_title(c) != folder_name]
+
+
+                                # gets found elements that arent found prior to clicking the folder, that arent in the all_now and that is after the current box, before the next boundary and is not the current folder
+                                next_now = [c for c in self.driver.find_elements(By.CLASS_NAME, "click-to-invoke-container") if c not in all_now and c not in before and self.is_after(c, box) and self.is_before(c, next_boundary) and self._get_box_title(c) != folder_name]
+
                                 print_final(next_now)
+
+                                if len(next_now) > 0:
+                                    for c in next_now:
+                                        try:
+                                            self.driver.execute_script(
+                                                "arguments[0].scrollIntoView({block: 'center', inline: 'nearest'});", c
+                                            )
+                                        except Exception:
+                                            pass
+
+                                    
                                 while len(next_now) > 0:
-             
-                                    self.scroll_down_page()            
-                                    time.sleep(0.3)
+                                # while next_boundary not in all_now:
+                                    # TEST CODE HERE:
+                                    for c in next_now:
+                                        try:
+                                            self.driver.execute_script(
+                                                "arguments[0].scrollIntoView({block: 'center', inline: 'nearest'});", c
+                                            )
+                                        except Exception:
+                                            pass
 
+                                              
                                     all_now.extend(next_now)
-
+                                        
+                                    # gets found elements that arent found prior to clicking the folder, that arent in the all_now and that is after the current box, before the next boundary and is not the current folder
+                                    next_now = [c for c in self.driver.find_elements(By.CLASS_NAME, "click-to-invoke-container") if c not in all_now and c not in before and self.is_after(c, box) and self.is_before(c, next_boundary) and self._get_box_title(c) != folder_name]
                                     
-                                    
-                                    next_now = [c for c in self.driver.find_elements(By.CLASS_NAME, "click-to-invoke-container") if c not in all_now and self.is_after(c, box) and self.is_before(c, next_boundary) and self._get_box_title(c) != folder_name]
                                 print_final(all_now)
-# , timeout=10, condition="all_present"
                             
 
                         except TimeoutException:
@@ -673,42 +704,51 @@ class Browser:
                     # print_final(all_now)
                     # all_now = self.driver.find_elements(By.CSS_SELECTOR, "[id*='folder-contents-']")
                 
-                    child_boxes = []
-                    for elem in all_now:
-                        try:
-                            
-                            if elem == box or elem.id == box.id:
-                                continue
-                            if not self.is_after(elem, box):
-                                continue
-                            if next_boundary:
-                                try:
-                                    if not self.is_before(elem, next_boundary):
-                                        continue
-                                except StaleElementReferenceException:
-                                    pass
-                            child_boxes.append(elem)
-                        except StaleElementReferenceException:
-                            continue
-                        
+                    child_boxes = all_now
+
+                    # do A final parse through all of the newly found containers
+#                     for elem in all_now:
+#                         try:
+#                             # skip this element
+#                             if elem == box or elem.id == box.id:
+#                                 continue
+#                                 
+#                             # skip elements before 
+#                             if not self.is_after(elem, box):
+#                                 continue
+# 
+#                             # skip elements after next boundary
+#                             if next_boundary:
+#                                 try:
+#                                     if not self.is_before(elem, next_boundary):
+#                                         continue
+#                                         
+#                                 except StaleElementReferenceException:
+#                                     pass
+# 
+#                             # if you made it this far add that content to the list        
+#                             child_boxes.append(elem)
+# 
+#                         # skip stale elements
+#                         except StaleElementReferenceException:
+#                             continue
+
+                    # if there were any child boxes found process those boxes under 
+                    # an updated path and boundary
                     if child_boxes:
+
+                        self.download_manager.make_new_directory(self.driver, folder_name)
                         print(f"[+] Discovered {len(child_boxes)} items in folder '{folder_name}'")
                         sub_path = f"{current_path}/{folder_name}"
-                        if folder_name == "GitHub":
-                            print("\n\n[+] GITHUB DEBUG!\n")
-                            pprint(f"[+] Current Boudary: {self._get_box_title(outer_boundary)} ")
-                            pprint(f"[+] Next Boundary: {self._get_box_title(next_boundary)} | {len(boxes)}")
-                            for cb in child_boxes:
-                                pprint(f"[+] {self._get_box_title(cb)}")
 
-                            for b in boxes:
-                                pprint(f"[+] {self._get_box_title(b)}")
-
-                            print("\n")
+                        # recursive case
                         self.process_boxes(child_boxes, sub_path, outer_boundary=next_boundary)
 
                         # time.sleep(3)
+                        # after processing the other boxes, reset the 
+                        # root directory for the download manager
                         self.download_manager.set_root(self.driver, f"{DOWNLOAD_DIR}/{current_path}")
+
                     else:
                         print(f"  [-] No items found inside folder '{folder_name}'")
 
@@ -718,33 +758,57 @@ class Browser:
                     print("ERROR: ", self._get_box_title(box), " | (svg, download, duedates): ",  len(svg_icons), len(download_buttons), len(duedates), len(wrapped), len(svg_icons1), len(link_elements), " |")
 
 
-                    
+            # stale element reference may mean that all of the boxes in 
+            # this instance of process_boxes wouldnt be valid in the DOM     
             except StaleElementReferenceException:
                 print(f"  [-] Stale element reference at index {i}, continuing...")
                 print_exc()
+
+                # cancel processing of remaining boxes
                 return
-                
+
             except Exception as e:
                 print(f"  [-] Error processing content box: {e}")
                 print_exc()
+
+            # proccede to the next box
             i += 1
 
-        if len(resources):
-            print(f"\n[+] Successfully created resource for {current_path}\n")
-            self.resources[current_path] = Resources(f"{DOWNLOAD_DIR}/{current_path}", resources)
-            print("[+] DOWNLOADING RESOURCES NOW...")
 
-            pprint(self.resources[current_path].content)
+        # checks if any links were found in any of the processed boxes
+        # and downloads them to the current path as "resources.txt"
+        if len(resources):
+            # DEBUG MESSAGES:
+            print(f"\n[+] Successfully created resource for with {len(resources)} links found at {current_path}\n")
+            # print("[+] DOWNLOADING RESOURCES NOW...")
+
+            # for resource in resources:
+            #     pprint(f"{resource[0]}  =>  {resource[1]}")
+            #     
+            # else:
+            #     print("\n\n")
+                
+            # update resources table with the new resource
+            self.resources[current_path] = Resources(f"{DOWNLOAD_DIR}/{current_path}", resources)
+
+            # update 
+            self.resources[current_path].content = resources
             self.resources[current_path].write_to_file()  
 
 
 
+    # when a downloadable button content button(three dots) provide
+    # it to this method here with the WebElement download button and 
+    # the content path that it will be downloaded to.
     def download_new_file(self, download_button, content_path):
+
+        # this will hold the next button to press before downloading
+        next_buttons = []
+
+        # click the download button
         download_button.click()
 
-        # self.wait_until_page_loaded()
-        # [data-analytics-id='components.directives.content-item-base.overflowMenu.global.download.link']
-        next_buttons = []
+        # trying 3 strategies for collecting buttons
         try:
             next_buttons = self.wait_for_elements(
                 By.CSS_SELECTOR, "[data-analytics-id='document.panel.row.block.block.file.downloadFile']", timeout=1, condition="all_present"
@@ -765,40 +829,44 @@ class Browser:
                         By.CSS_SELECTOR, "[data-analytics-id='fileViewer.downloadFile']", timeout=1, condition="all_present"
                     )  
                 except:
-                    print(f"\n[-] Couldnt find download button! found no buttons for {content_path}\n")
+                    # DEBUG MESSGAGE
+                    # print(f"\n[-] Couldnt find download button! found  buttons for {content_path}\n")
+
+                    pass
         
-        
+                
         if len(next_buttons):
-            print(f"[+] found {len(next_buttons)}  for {content_path}")
-        
+            #  DEBUG MESSGAGE:
+            # print(f"[+] found {len(next_buttons)}  for {content_path}")
+
+            # click the download button
             next_buttons[0].click()
-                             
+
+            # update download manager's files hashtable and wait for content to finish
             self.download_manager.download_file(self.driver, content_path)
             self.download_manager.wait_for_download(content_path)
             print(f"[+] Successfully downloaded file!")
-            
+
+            # refresh the download manager's filesystem and give some cpu
             self.download_manager.refresh()
             time.sleep(2)
 
 
     
                     
-
+    # gets content from a wrapped link found on blackboard
     def _get_wrapped(self, path, link):
 
-        # TODO:
-        #   . check for instructions button button   
-        #   . write other information such as title due date and misc info into a file
-        #   . 
-        print("\n\n\n")
-        pprint(f"[+] DEBUG WRAPPED GETTING {link}     ->   {self.download_manager.root_dir}")
-        pprint(path)
-        pprint(self.assignments.keys())
+        # DEBUG MESSAGES:
+        # pprint(f"\n\n\n[+] DEBUG WRAPPED GETTING {link}     ->   {self.download_manager.root_dir}")
+        # pprint(path)
 
-        # return
+        # get the link of wrapped content
         self.driver.get(link)
+
+        # wait until page is loaded
         self.wait_until_page_loaded()
-        
+
         try:
             WebDriverWait(self.driver, 10).until(EC.url_contains(link))
             print(f"\n[+] Driver successfully reached {self.driver.current_url}\n\n")
@@ -808,131 +876,131 @@ class Browser:
 
 
         else:
+            # once the browser is at the link, scan the html for 
+            # downloadable content items
             done = False
            
             try:
                 while not done:
                     print("\n[+] waiting for wrapped content items now...\n")
                     wrapped_content = []
+
+                    # Trying many strategies for parsing the wrapped content
                     try:
+                    
+                        # look for aria-label similar to "File"
                         wrapped_content = self.wait_for_elements(
                             By.CSS_SELECTOR, "[aria-label*='File']", timeout=3, condition="all_present"
                         )
 
 
-                    # selenium.common.exceptions.TimeoutException
+                    # if none are present 
                     except TimeoutException:
-                        # get intructions button 
-                        
+                    
+                        # Try to get View intructions button 
+                        # there are many types of buttons, "View Submissons", "View attempt _", etc
+                        # However, implimenting only this one seemed sufficient
                         buttons = []
+                        
                         try:
                             buttons = self.wait_for_elements(
                                 By.CSS_SELECTOR, "[analytics-id*='course.content.assessment.overview.']", timeout=1, condition="all_present"
                             )
+                            
                         except TimeoutException:
+                            # no buttons were found
                             print("[+] No downloadable content found here")
                             done = True
                             break
                             
                         else:
-                            pprint(f"\n\n[+] Found {len(buttons)} to view instructions\n")
-                            for button in buttons:
-                                print(f"[+] Button: {self._get_box_title(button)} | {button.get_attribute('href')}")
-                                if self._get_box_title(button) == "View instructions":
-                                
-                                    button.click()
+                            # found buttons to view instructions for wrapped content
+                            # DEBUG MESSAGE:
+                            # pprint(f"\n\n[+] Found {len(buttons)} to view instructions\n")
 
+                            # go through each found button TO FIND THE CORRECT ONE
+                            for button in buttons:
+                                if self._get_box_title(button) == "View instructions":
+                                    
+                                    print(f"[+] Button: {self._get_box_title(button)} | {button.get_attribute('href')}")
+
+                                    # opens the assignment and wait for redirect 
+                                    button.click()
                                     self.wait_until_page_loaded()
 
+
+                                    # after getting to the page, get wrapped content elements 
+                                    # from the assignments page
                                     try:
-                                    
+
                                         wrapped_content = self.wait_for_elements(
                                             By.CSS_SELECTOR, "[aria-label*='File']", timeout=3, condition="all_present"
                                         )
-                                        
+                                    
                                     except TimeoutException:
-                                        print("[+] no files found")
+                                        # couldnt find content items within the assignment page
+                                        print("[+] no content found for this assignment")
                                         done = True 
                                         break
 
-                                    # BASE CASE of for loop
+                                    # base case to proccede further
                                     else:
-
-
-                                        
-                                        
-                                            
-                                        
-                                        icontent = self.wait_for_elements(
-                                            By.CSS_SELECTOR, "[class*='bb-editor-container']", timeout=1, condition="all_present"
-                                        )
-
-                                        if len(icontent):
-                                            pprint(f"\n\n[+] DEBUG ++ FOUND ICONTENT\n\n")
-                                            for content in icontent:
-                                                
-                                                
-                                                            
-                                                instructions = content.find_elements(By.TAG_NAME, 'p')
-                                            
-                                                if len(instructions):
-                                                    pprint(f"\n[+] FOUND {len(instructions)} P ELEMENTS")
-                                                    if path not in self.assignments.keys():
-                                                        self.assignments[path] = Assignment(f"{DOWNLOAD_DIR}/{path}", "n/a")
-                                                    
-                                                    self.assignments[path].instructions = f'{self.assignments[path].instructions}\n{"\n".join([self._get_box_title(i) for i in instructions if self._get_box_title(i) != "Untitled"])}'
-                                                    
-
-
-                                            if self.assignments[path].instructions != "":
-                                                print("[+] DOWNLOADING ASSIGNMENT INSTRUCTIONS NOW")
-                                                self.assignments[path].write_to_file()
-                                    
                                         break
                                         
                             else:
-                                print("[+] ALL BUTTONS -  No downloadable content found here")
+                                # Couldnt find View instructions in button if the loop didnt break
+                                print("[+] No downloadable content found here")
                                 done = True
                                 break
 
+                    # Try to find instructions for this wrapped content
                     try:
+                        # find containers with possible text content in them
                         icontent = self.wait_for_elements(
                             By.CSS_SELECTOR, "[class*='bb-editor-container']", timeout=1, condition="all_present"
                         )
 
+                        #if found add the text to the browser's assignments instructions 
                         if len(icontent):
-                            pprint(f"\n\n[+] DEBUG ++ FOUND ICONTENT\n\n")
+                        
+                            # DEBUG MESSAGE:
+                            # pprint(f"\n\n[+] DEBUG ++ FOUND ICONTENT\n\n")
+
                             for content in icontent:
-                                
-                                
-                                            
+
+                                # get all <p> elements within the container 
                                 instructions = content.find_elements(By.TAG_NAME, 'p')
                             
                                 if len(instructions):
-                                    pprint(f"\n[+] FOUND {len(instructions)} P ELEMENTS")
+
+                                    # DEBUG MESSAGE:
+                                    # pprint(f"\n[+] FOUND {len(instructions)} P ELEMENTS")
+                                    
+                                    # if an assignment doesnt exist for this wrapped content
+                                    # ie. didnt include a due date, then create one 
                                     if path not in self.assignments.keys():
                                         self.assignments[path] = Assignment(f"{DOWNLOAD_DIR}/{path}", "n/a")
-                                    
+
+                                    # add the instructions to the assignment
                                     self.assignments[path].instructions = f'{self.assignments[path].instructions}\n{"\n".join([self._get_box_title(i) for i in instructions if self._get_box_title(i) != "Untitled"])}'
                                     
 
 
+                            # Once all instructions are collected, write them to a file
                             if self.assignments[path].instructions != "":
-                                print("[+] DOWNLOADING ASSIGNMENT INSTRUCTIONS NOW")
-
+                                print("[+] Downloading assignment instructions now.")
                                 self.assignments[path].write_to_file()
 
-
+                                
                     except TimeoutException:
                         print("[+] Skipping assignments")
                         
                     except Exception as err:
-                        print("[+] Instructions ERR - {err}")
+                        print(f"[+] Instructions ERR - {err}")
                         traceback.print_exc()
 
                     
                     # attempting to parse alternative content boxes
-                    
                     try:
                         alt_content = self.wait_for_elements(
                             By.CLASS_NAME, "bb-editor-file-viewer", timeout=1, condition="all_present"
@@ -940,7 +1008,8 @@ class Browser:
 
                         if len(alt_content):
                         
-                            pprint(f"\n\n\n[+] DEBUG - Found {len(alt_content)} ALT\n\n")
+                            # DEBUG MESSAGE:
+                            # pprint(f"\n\n\n[+] DEBUG - Found {len(alt_content)} ALT\n\n")
                             
                             # add alt content to wrapped elements if there arent any wrapped elements
                             if not len(wrapped_content):
@@ -948,18 +1017,23 @@ class Browser:
 
                             # add alt elements that arent already in the wrapped
                             else:
-                                
+                                # create a list of all wrapped content names
                                 wrapped_names = []
+                                
                                 for e in wrapped_content:
-
+                                    
                                     try:
                                         wrapped_names.append(self._get_box_title(e))
                                     except:
                                         continue
 
-                                
+                                # for each new piece of content found, if the name isnt 
+                                # already in the wrapped content, add it
                                 for ac in alt_content:
+                                
+                                    # error checking for invalid content found
                                     try:
+                                    
                                         nac = self._get_box_title(ac)
                                     
                                         if nac not in wrapped_names:
@@ -970,16 +1044,16 @@ class Browser:
                                         continue
                                         
                     except TimeoutException:
-                        print("[-] DEBUG - Couldnt find alt content.")
+                        print("[-] Couldnt find alt content.")
+                        
                         
                     except Exception as err:
                         pprint(f"\n[-] DEBUG - Couldnt find alt content\n{err}\n")
                         traceback.print_exc()
-                        print("\n----------------------------------------------\n")       
-                    # else:
-                        # wrapped_content.extent(alt_content)
+
                                   
-                    # check if there are any wrapped conte
+                    # check if there are any wrapped content boxes found 
+                    # after the above strategies, start downloading them
                     if len(wrapped_content):
 
                         print(f"\n[+] found {len(wrapped_content)} content items at {link}\n\n")
@@ -992,44 +1066,57 @@ class Browser:
                                 # content_path = f"{path}/{self._get_box_title(content)}"
                                 content_path = f"{self._get_box_title(content)}"
                                 alt_path = sub(r"\(\d\)", "", content_path)
-                                
-                                # pprint(self.download_manager.files)
-                                if "Untitled" not in content_path and (not self.download_manager.contains(content_path.strip()) and not self.download_manager.contains(alt_path.strip())):
-                                    pprint(alt_path)
-                                    pprint(content_path)
-                                    pprint(str(self.download_manager.root_dir))
-                                
-                                    print(f"\n[+] Trying to target {content_path} now!\n")
-                                    dbuttons = content.find_elements(By.CSS_SELECTOR, "[data-analytics-id='document.panel.row.block.block.file.action.menu']")
-                        
-                                    if len(dbuttons):
-                                        print(f"[+] found button {len(dbuttons)}")
-                                    
-                                        self.download_new_file(dbuttons[0], content_path)
-                                        
-                                    else:
-                                        print("[+] Trying alt strategy now")
-                                        dbuttons = self.driver.find_elements(By.CSS_SELECTOR, "[data-analytics-id='fileViewer.action.menu']")
-                                        if len(dbuttons):
-                                            print(f"[+] Found {len(dbuttons)} of alternate buttons")
 
-                                            # TESTING NEW LOGIC: i
+                                # need to update the offset for download buttons of the 
+                                # wrapped content if one of them is Untitled
+                                if "Untitled" in content_path:
+                                    offset += 1
+                                    
+                                # Check if the content found isnt already in the download_manager's files 
+                                elif not self.download_manager.contains(content_path.strip()) and not self.download_manager.contains(alt_path.strip()):
+                                
+                                    # DEBUG MESSAGES:
+                                    # pprint(alt_path)
+                                    # pprint(content_path)
+                                    # pprint(str(self.download_manager.root_dir))
+                                    # pprint(self.download_manager.files)
+    
+                                    # print(f"\n[+] Trying to target {content_path} now!\n")
+
+
+                                    # find download buttons with the two outlined trategies
+                                    dbuttons = content.find_elements(By.CSS_SELECTOR, "[data-analytics-id='document.panel.row.block.block.file.action.menu']")
+
+                                    # found a button with the the above strategy                        
+                                    if len(dbuttons):
+                                        # DEBUG MESSAGE:
+                                        # print(f"[+] found button {len(dbuttons)}")
+
+                                        # download the content from the first found button element
+                                        self.download_new_file(dbuttons[0], content_path)
+
+                                    # if there arent any download buttons found with the above strategy
+                                    else:
+                                        # DEBUG MESSAGE:
+                                        # print("[+] Trying alt strategy now")
+                                        
+                                        dbuttons = self.driver.find_elements(By.CSS_SELECTOR, "[data-analytics-id='fileViewer.action.menu']")
+
+                                        if len(dbuttons):
+                                            # DEBUG MESSAGE:                                        
+                                            # print(f"[+] Found {len(dbuttons)} of alternate buttons")
+
+                                            # calculate button offset 
                                             if len(dbuttons) > (i - offset):
-                                                print("\n[+] TESTING NEW LOGIC HERE\n")
+                                                
                                                 self.download_new_file(dbuttons[i - offset], content_path)
                                             else:
+                                            
                                                 self.download_new_file(dbuttons[0], content_path)
-
-
                                                 
                                         else:
-                                            
                                             print(f"[+] Couldnt find button")
                                 else:
-                                    if "Untitled" in content_path:
-                                        print("[+] Updating offset!\n")
-                                        offset += 1
-                                        
                                     print(f"[+] Skipping {content_path}")
                                     
 
@@ -1042,6 +1129,7 @@ class Browser:
                                 done = True
                                 break
 
+                        # base case break the loop
                         else:
                             done = True
                     
@@ -1057,9 +1145,13 @@ class Browser:
         
         
         for wrapped, link in self.wrapped_elements.items(): 
+
             link_mo = "/".join(wrapped.split("/")[:-1])
+
             final_dir = wrapped.split("/")[-1]
-            pprint(f"[+] DEBUG WRAPPED --  ROOT: {link_mo} | NEW: DIR: {final_dir}")
+
+            # DEBUG MESSAGE:
+            # pprint(f"[+] DEBUG WRAPPED --  ROOT: {link_mo} | NEW: DIR: {final_dir}")
             
             self.download_manager.set_root(self.driver, f"{DOWNLOAD_DIR}/{link_mo}")
             self.download_manager.make_new_directory(self.driver, final_dir)
@@ -1082,19 +1174,18 @@ class Browser:
 
         self.download_manager.make_new_directory(self.driver, course_name)
         
-        
+
+        # Gets content items from the page
         def get_containers():       
             return self.wait_for_elements(
                 By.CLASS_NAME, "content-list-item", timeout=20, condition="all_present"
             )
 
                     
-                
-
         try:
             initial_boxes = get_containers()
-
-            print(f"[+] Found {len(initial_boxes)} Boxes!")
+            # DEBUG MESSGAE
+            # print(f"[+] Found {len(initial_boxes)} Boxes!")
             
         except TimeoutException:
             print(f"[-] No content boxes found for course: {course_name}")
@@ -1115,22 +1206,24 @@ class Browser:
 
         
         # self.download_manager.make_new_directory(self.driver, course_name)
+        # get next content containers that have been loaded on the page
         next_boxes = [c for c in get_containers() if self.is_after(c, prev_boxes[-1]) and self.compare_element_positions(c, prev_boxes[-1]) != "within"]
-        print(f"[+] Found {len(next_boxes)} boxes remaining after {self._get_box_title(prev_boxes[-1])}")
+        # print(f"[+] Found {len(next_boxes)} boxes remaining after {self._get_box_title(prev_boxes[-1])}")
 
-        # return initial_boxes
-
-        
+        # until there arent any more boxes to find
         while len(next_boxes) > 0:
-            
             
             self.scroll_down_page()
             self.wait_until_page_loaded()
 
+            # extend previous boxes with found ones 
             prev_boxes.extend(next_boxes) 
 
+            # get all boxes after the last box in prev_boxes
             next_boxes = [c for c in get_containers() if self.is_after(c, prev_boxes[-1]) and self.compare_element_positions(c, prev_boxes[-1]) != "within"]
-            print(f"[+] Found {len(next_boxes)} boxes remaining after {self._get_box_title(prev_boxes[-1])}")
+
+            # DEBUG MESSAGE:
+            # print(f"[+] Found {len(next_boxes)} boxes remaining after {self._get_box_title(prev_boxes[-1])}")
             
         print(f"\n\n\n[_] Finishing now {course_name}\n\n\n")
 
@@ -1145,46 +1238,65 @@ class Browser:
         #     
         return initial_boxes
 
-    def get_assignments(self):
-        print("[+] Getting assignment content now")
-        pass
 
+    # start the main process
     def start(self):
-        """Navigates to the courses dashboard and validates state."""
-        self.load_driver("login")
+
+        # load the headless driver
+        self.load_driver("headless")
+        
+        # get the courses url and wait until the page loads
         self.driver.get(self.url)
         self.wait_until_page_loaded()
 
         try:
             WebDriverWait(self.driver, 10).until(EC.url_contains("/ultra/course"))
             print(f"[+] Driver successfully reached {self.driver.current_url}")
+
         except TimeoutException:
+        
+            # of the url didnt work, the user will login
             print("[-] Not authenticated. Initiating manual login...")
             self.close()
             self.login()
+
+            # restart the main process
             self.start()
             return
 
+        # get the courses web elements for this semester
         courses = self.get_courses()
-        
+
+        # DEBUG MESSAGE:        
         print(f"[+] Found {len(courses)} courses:")
         for name, elem in courses.items():
             print(f"  - {name}")
+        print(f"[+] ----------------------------")
 
 
         finished_courses = []
-        print(f"[+] ----------------------------")
 
-        input()
+
         while len(finished_courses) < len(courses):
-        # while len(finished_courses) < 1:
+        # while len(finished_courses) < 1: # DEBUG: course isolation
         
             for k, v in courses.items():
                 if k not in finished_courses:
-                    # if k.strip() == "COMP 390-004 Software Engineering F26":
+                    # if k.strip() == "COMP 390-004 Software Engineering F26": # DEBUG: course isolation
+                    
                     print(f"[+] Clicking {k} now.")
                     course = v
                     course_name = k
+
+                    # focus on course element
+                    try:
+                        self.driver.execute_script(
+                            "arguments[0].scrollIntoView({block: 'center', inline: 'nearest'});", course
+                        )
+                    except Exception:
+                        pass
+
+                    # click on the course and wait for the page to load
                     course.click()
 
                     try:
@@ -1193,33 +1305,42 @@ class Browser:
                         print(f"[-] Could not get new course {course_name}")
                         self.close()
                         return
+                        
                     else:
 
                         
-                        # TODO: fix and make content actually have a dictionary bitch
+                        # after loading the page, get content from it
                         content = self.get_content(course_name)
 
-                        
+                        # DEBUG MESSAGE
                         print("\n\n-----------------------------------------------------\n\n")
                         print(f"\n[+] Total items found for {course_name}: {len(content)}")
                         for content_path in self.results.keys():
                             print(f"[+] {content_path}")
                         print("\n\n-----------------------------------------------------\n\n")
+
+                        # set the download manager's root directory                      
                         self.download_manager.set_root(self.driver, f"{DOWNLOAD_DIR}")
+
                         time.sleep(2)
 
+                    # add the course_name to the list of finished courses
                     finished_courses.append(course_name)
+
+                    # reset course content variables
                     self.wrapped_elements = {}
                     self.assignments = {}
                     self.resources = {}
+
                     print(f"[+] finished course {course_name}")
                     break
 
 
-            
+            # reset the course content boxes
             self.driver.get(self.url)
-        # self.driver.get(self.url)
+            
             self.wait_until_page_loaded()
+            
             try:
                 WebDriverWait(self.driver, 10).until(EC.url_contains("/ultra/course"))
                 print(f"[+] Driver successfully reached {self.driver.current_url}")
@@ -1228,14 +1349,14 @@ class Browser:
                 return
 
             else:
-                print("[+] Getting courses")
                 courses = self.get_courses()
-            # break
+
 
     # ---------------------------------------------------------
     # Teardown
     # ---------------------------------------------------------
 
+    # close the driver 
     def close(self):
         if self.driver:
             try:
@@ -1246,6 +1367,9 @@ class Browser:
             finally:
                 self.driver = None
 
+
+                
+    # start the main functionality of the driver
     def main(self):
         print("\n=== STARTING SCRAPER ===\n")
         try:
